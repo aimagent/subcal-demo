@@ -189,8 +189,10 @@ struct SubscriptionsView: View {
             }
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.76) {
-                curlingTopIndex = nil
-                revealedBottomIndex = nil
+                withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
+                    curlingTopIndex = nil
+                    revealedBottomIndex = nil
+                }
                 curlProgress = 0.0
                 isAnimatingTurn = false
             }
@@ -211,8 +213,10 @@ struct SubscriptionsView: View {
             }
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.72) {
-                curlingTopIndex = nil
-                revealedBottomIndex = nil
+                withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
+                    curlingTopIndex = nil
+                    revealedBottomIndex = nil
+                }
                 curlProgress = 0.0
                 isAnimatingTurn = false
             }

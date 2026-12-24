@@ -154,6 +154,7 @@ struct CalendarSheetView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 18)
         }
+        .frame(maxWidth: .infinity, alignment: .top)
         .background(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .fill(Color.white)
@@ -351,15 +352,9 @@ struct SpiralCalendarDeckView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Subtle paper-stack base plate giving realistic physical desk calendar depth
-            RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
-                .fill(Color.white)
-                .shadow(color: Color.black.opacity(0.075), radius: 18, x: 0, y: 10)
-                .shadow(color: Color.black.opacity(0.03), radius: 3, x: 0, y: 1)
-                .padding(.top, 9)
-
-            // Sheet layers
-            ZStack {
+            // Sheet layers strictly top-aligned so 5-week and 6-week months share the exact
+            // same top anchor under the spiral rings (preventing vertical jump on page settle).
+            ZStack(alignment: .top) {
                 if let bottomIdx = revealedBottomIndex,
                    let topIdx = curlingTopIndex,
                    months.indices.contains(bottomIdx),
@@ -396,6 +391,13 @@ struct SpiralCalendarDeckView: View {
                     )
                 }
             }
+            .background(
+                // Subtle paper-stack base plate giving realistic physical desk calendar depth
+                RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
+                    .fill(Color.white)
+                    .shadow(color: Color.black.opacity(0.075), radius: 18, x: 0, y: 10)
+                    .shadow(color: Color.black.opacity(0.03), radius: 3, x: 0, y: 1)
+            )
             .padding(.top, 9)
             .contentShape(RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous))
             .gesture(interactiveCurlGesture)
@@ -454,8 +456,10 @@ struct SpiralCalendarDeckView: View {
                             }
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                            curlingTopIndex = nil
-                            revealedBottomIndex = nil
+                            withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
+                                curlingTopIndex = nil
+                                revealedBottomIndex = nil
+                            }
                             curlProgress = 0
                         }
                     } else {
@@ -463,8 +467,10 @@ struct SpiralCalendarDeckView: View {
                             curlProgress = 0.0
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
-                            curlingTopIndex = nil
-                            revealedBottomIndex = nil
+                            withAnimation(.snappy(duration: 0.25, extraBounce: 0.0)) {
+                                curlingTopIndex = nil
+                                revealedBottomIndex = nil
+                            }
                         }
                     }
                 } else if direction == -1 {
@@ -480,8 +486,10 @@ struct SpiralCalendarDeckView: View {
                             }
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                            curlingTopIndex = nil
-                            revealedBottomIndex = nil
+                            withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
+                                curlingTopIndex = nil
+                                revealedBottomIndex = nil
+                            }
                             curlProgress = 0
                         }
                     } else {
@@ -489,8 +497,10 @@ struct SpiralCalendarDeckView: View {
                             curlProgress = 1.0
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
-                            curlingTopIndex = nil
-                            revealedBottomIndex = nil
+                            withAnimation(.snappy(duration: 0.25, extraBounce: 0.0)) {
+                                curlingTopIndex = nil
+                                revealedBottomIndex = nil
+                            }
                             curlProgress = 0
                         }
                     }
