@@ -2,8 +2,9 @@
 //  SpiralCalendarCardView.swift
 //  SubCalDemo
 //
-//  Spiral-bound desk calendar card with 12 metallic rings, interactive & animated
-//  3D cylindrical paper-curl page turn, and crisp subscription icon grid.
+//  Spiral-bound desk calendar card with 12 metallic rings, directional touch-peel
+//  3D paper-curl animation (corners lift at the touch point and fold along the drag vector),
+//  and crisp subscription icon grid.
 //
 
 import SwiftUI
@@ -216,115 +217,172 @@ private struct CalendarDayCellView: View {
     }
 }
 
-// MARK: - Animatable Physical Paper-Curl Overlay
+// MARK: - Animatable Directional 3D Paper-Curl View
 
-/// Renders the outgoing sheet peeling upward toward the spiral rings with a cylindrical
-/// shaded white paper roll and a live cast shadow over the newly revealed sheet below.
+/// Renders an outgoing calendar sheet peeling away along an arbitrary 2D direction vector
+/// (`curlAngle` in radians: 0 = straight up, negative = bottom-right toward top-left,
+/// positive = bottom-left toward top-right).
+///
+/// The peeled paper backside is masked to the exact mirrored rounded-card silhouette across
+/// the moving crease line, so touching a corner lifts a realistic curved paper corner with
+/// cylindrical shading and live cast shadows onto the month underneath.
 struct PaperCurlSheetView<SheetContent: View>: View, @preconcurrency Animatable {
     var progress: CGFloat
+    var curlAngle: CGFloat
     let cornerRadius: CGFloat
     @ViewBuilder let sheetContent: () -> SheetContent
 
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(progress, curlAngle) }
+        set {
+            progress = newValue.first
+            curlAngle = newValue.second
+        }
     }
 
     var body: some View {
         let p = min(max(progress, 0), 1)
+        let angle = curlAngle
 
         ZStack(alignment: .top) {
-            // Layer A: Outgoing sheet cleanly clipped right at the moving peel line (revealing next month below)
+            // Layer A: Outgoing sheet cleanly clipped along the angled moving crease line
             sheetContent()
                 .mask {
                     GeometryReader { geo in
                         let w = geo.size.width
                         let h = geo.size.height
-                        let peelY = h * (1.0 - p * 1.18)
-                        let tiltDeg = -1.65 * sin(p * .pi)
-                        let visibleHeight = p <= 0.002 ? h + 40 : max(0, peelY)
+                        let diag = hypot(w, h) + 80
+                        let halfSpan = (w * 0.5) * abs(sin(angle)) + (h * 0.5) * abs(cos(angle))
+                        let peelOffset = halfSpan * (1.0 - p * 2.18)
+                        let visibleH = p <= 0.002 ? diag : max(0, diag * 0.5 + peelOffset)
 
-                        Rectangle()
-                            .frame(width: w + 80, height: visibleHeight)
-                            .rotationEffect(.degrees(tiltDeg), anchor: .bottom)
-                            .frame(width: w, height: h, alignment: .top)
+                        ZStack(alignment: .top) {
+                            Color.clear
+                            Rectangle()
+                                .frame(width: diag, height: visibleH)
+                        }
+                        .frame(width: diag, height: diag, alignment: .top)
+                        .rotationEffect(.radians(angle), anchor: .center)
+                        .position(x: w * 0.5, y: h * 0.5)
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
 
-            // Layer B & C: Cast shadow below the peel line + 3D cylindrical curled paper roll above it
+            // Layer B: Soft cast shadow projected onto the revealed month sheet behind the crease
             if p > 0.002 && p < 0.998 {
                 GeometryReader { geo in
                     let w = geo.size.width
                     let h = geo.size.height
+                    let diag = hypot(w, h) + 80
+                    let halfSpan = (w * 0.5) * abs(sin(angle)) + (h * 0.5) * abs(cos(angle))
+                    let peelOffset = halfSpan * (1.0 - p * 2.18)
 
-                    let liftEnvelope = smoothstep(0.0, 0.16, p)
-                    let endEnvelope = 1.0 - smoothstep(0.84, 1.0, p)
-                    let visibility = liftEnvelope * endEnvelope
-                    let rollHeight = max(2, h * 0.27 * liftEnvelope * (1.0 - 0.32 * smoothstep(0.76, 1.0, p)))
-                    let peelY = h * (1.0 - p * 1.18)
-                    let tiltDeg = -1.65 * sin(p * .pi)
-                    let shadowHeight = max(24, rollHeight * 0.78)
+                    let liftEnv = smoothstep(0.0, 0.12, p)
+                    let endEnv = 1.0 - smoothstep(0.84, 1.0, p)
+                    let visibility = liftEnv * endEnv
+                    let shadowDepth = max(24, min(h * 0.24, 28 + p * 64))
 
                     ZStack(alignment: .top) {
-                        // Soft cast shadow projected directly onto the revealed next-month sheet below
+                        Color.clear
                         LinearGradient(
                             stops: [
-                                .init(color: Color.black.opacity(0.22 * visibility), location: 0.0),
-                                .init(color: Color.black.opacity(0.09 * visibility), location: 0.38),
+                                .init(color: Color.black.opacity(0.24 * visibility), location: 0.0),
+                                .init(color: Color.black.opacity(0.10 * visibility), location: 0.36),
                                 .init(color: Color.clear, location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(width: w + 40, height: shadowHeight)
-                        .rotationEffect(.degrees(tiltDeg), anchor: .top)
-                        .offset(y: peelY - 2)
-
-                        // Curled cylindrical paper backside rolling upward
-                        RoundedRectangle(cornerRadius: min(14, rollHeight * 0.24), style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: Color(red: 0.955, green: 0.958, blue: 0.965), location: 0.0),
-                                        .init(color: Color(red: 0.994, green: 0.995, blue: 0.998), location: 0.18),
-                                        .init(color: Color(red: 0.972, green: 0.974, blue: 0.980), location: 0.50),
-                                        .init(color: Color(red: 0.912, green: 0.918, blue: 0.928), location: 0.80),
-                                        .init(color: Color(red: 0.838, green: 0.846, blue: 0.860), location: 0.94),
-                                        .init(color: Color(red: 0.930, green: 0.935, blue: 0.944), location: 1.0)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            .overlay(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(0.0),
-                                        Color.white.opacity(0.58),
-                                        Color.white.opacity(0.0)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                                .frame(height: rollHeight * 0.34)
-                                .offset(y: -rollHeight * 0.16)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: min(14, rollHeight * 0.24), style: .continuous)
-                                    .stroke(Color.black.opacity(0.05), lineWidth: 0.6)
-                            )
-                            .frame(width: w + 24, height: rollHeight)
-                            .shadow(color: Color.black.opacity(0.09 * visibility), radius: 7, x: 0, y: -3)
-                            .shadow(color: Color.black.opacity(0.15 * visibility), radius: 10, x: 0, y: 6)
-                            .rotationEffect(.degrees(tiltDeg), anchor: .bottom)
-                            .offset(y: peelY - rollHeight)
+                        .frame(width: diag, height: shadowDepth)
+                        .offset(y: diag * 0.5 + peelOffset - 1)
                     }
-                    .frame(width: w, height: h, alignment: .top)
+                    .frame(width: diag, height: diag, alignment: .top)
+                    .rotationEffect(.radians(angle), anchor: .center)
+                    .position(x: w * 0.5, y: h * 0.5)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .allowsHitTesting(false)
+            }
+
+            // Layer C: Mirrored 3D curled paper backside (lifts organically at the touched corner/edge)
+            if p > 0.002 && p < 0.998 {
+                GeometryReader { geo in
+                    let w = geo.size.width
+                    let h = geo.size.height
+                    let diag = hypot(w, h) + 80
+                    let halfSpan = (w * 0.5) * abs(sin(angle)) + (h * 0.5) * abs(cos(angle))
+                    let peelOffset = halfSpan * (1.0 - p * 2.18)
+
+                    let liftEnv = smoothstep(0.0, 0.12, p)
+                    let endEnv = 1.0 - smoothstep(0.86, 1.0, p)
+                    let visibility = liftEnv * endEnv
+                    // Depth of the cylindrical shading band along the fold
+                    let shadeBand = max(36, min(h * 0.34, 34 + p * h * 0.42))
+
+                    // Cylindrical white paper backside gradient perpendicular to the crease line
+                    ZStack(alignment: .bottom) {
+                        Color(red: 0.976, green: 0.978, blue: 0.985)
+
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color(red: 0.976, green: 0.978, blue: 0.985), location: 0.0),
+                                .init(color: Color(red: 0.996, green: 0.997, blue: 1.0), location: 0.24),
+                                .init(color: Color(red: 0.962, green: 0.965, blue: 0.973), location: 0.58),
+                                .init(color: Color(red: 0.895, green: 0.902, blue: 0.916), location: 0.84),
+                                .init(color: Color(red: 0.822, green: 0.830, blue: 0.848), location: 0.95),
+                                .init(color: Color(red: 0.925, green: 0.930, blue: 0.940), location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: shadeBand)
+                        .overlay(
+                            // Specular crest along the curved cylinder ridge
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.0),
+                                    Color.white.opacity(0.62),
+                                    Color.white.opacity(0.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(height: shadeBand * 0.32)
+                            .offset(y: -shadeBand * 0.14)
+                        )
+                    }
+                    .frame(width: diag, height: max(1, diag * 0.5 + peelOffset), alignment: .bottom)
+                    .frame(width: diag, height: diag, alignment: .top)
+                    .mask {
+                        // Exact mirrored silhouette of the peeled portion of the rounded card across y = peelOffset
+                        ZStack {
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                                .frame(width: w, height: h)
+                                .rotationEffect(.radians(-angle), anchor: .center)
+                                // Reflect across horizontal line y = peelOffset (slightly foreshortened for curl)
+                                .offset(y: -peelOffset)
+                                .scaleEffect(x: 1.0, y: -0.92, anchor: .center)
+                                .offset(y: peelOffset)
+                        }
+                        .frame(width: diag, height: diag)
+                        .mask {
+                            // Keep only the folded-over side (y <= peelOffset)
+                            ZStack(alignment: .top) {
+                                Color.clear
+                                Rectangle()
+                                    .frame(width: diag, height: max(0, diag * 0.5 + peelOffset))
+                            }
+                            .frame(width: diag, height: diag, alignment: .top)
+                        }
+                    }
+                    .shadow(color: Color.black.opacity(0.14 * visibility), radius: 10, x: 0, y: 4)
+                    .shadow(color: Color.black.opacity(0.07 * visibility), radius: 4, x: 0, y: -2)
+                    .rotationEffect(.radians(angle), anchor: .center)
+                    .position(x: w * 0.5, y: h * 0.5)
                 }
                 .allowsHitTesting(false)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .opacity(p >= 0.998 ? 0 : 1)
     }
 
@@ -340,6 +398,7 @@ struct SpiralCalendarDeckView: View {
     let months: [SubscriptionMonthPage]
     @Binding var currentIndex: Int
     @Binding var curlProgress: CGFloat
+    @Binding var curlAngle: CGFloat
     @Binding var curlingTopIndex: Int?
     @Binding var revealedBottomIndex: Int?
 
@@ -347,6 +406,8 @@ struct SpiralCalendarDeckView: View {
 
     @State private var dragDirection: Int = 0
     @State private var isDragging: Bool = false
+    @State private var cardSize: CGSize = CGSize(width: 340, height: 300)
+    @State private var initialCornerAngle: CGFloat = 0
 
     private let cardCornerRadius: CGFloat = 26
 
@@ -368,9 +429,10 @@ struct SpiralCalendarDeckView: View {
                         onNext: { onRequestStep(1) }
                     )
 
-                    // Top curling sheet with 3D cylindrical paper roll + cast shadow
+                    // Top curling sheet with directional 3D corner-lift & cast shadow
                     PaperCurlSheetView(
                         progress: curlProgress,
+                        curlAngle: curlAngle,
                         cornerRadius: cardCornerRadius
                     ) {
                         CalendarSheetView(
@@ -398,6 +460,13 @@ struct SpiralCalendarDeckView: View {
                     .shadow(color: Color.black.opacity(0.075), radius: 18, x: 0, y: 10)
                     .shadow(color: Color.black.opacity(0.03), radius: 3, x: 0, y: 1)
             )
+            .onGeometryChange(for: CGSize.self) { proxy in
+                proxy.size
+            } action: { newSize in
+                if newSize.width > 0 && newSize.height > 0 {
+                    cardSize = newSize
+                }
+            }
             .padding(.top, 9)
             .contentShape(RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous))
             .gesture(interactiveCurlGesture)
@@ -408,62 +477,138 @@ struct SpiralCalendarDeckView: View {
         }
     }
 
+    /// Computes a natural starting peel angle from the touch point on the card:
+    /// - Touching bottom-right lifts the bottom-right corner toward top-left (negative angle).
+    /// - Touching bottom-left lifts the bottom-left corner toward top-right (positive angle).
+    /// - Touching bottom-center peels nearly straight upward (~0 rad).
+    private func cornerAngle(for point: CGPoint, direction: Int) -> CGFloat {
+        let w = max(cardSize.width, 1)
+        let h = max(cardSize.height, 1)
+        let nx = (point.x / w) * 2.0 - 1.0 // -1 (left) ... +1 (right)
+        let ny = (point.y / h) * 2.0 - 1.0 // -1 (top) ... +1 (bottom)
+
+        if direction == 1 {
+            // Closer to side edges yields a steeper diagonal peel; center stays vertical
+            let edgeFactor = max(0.35, 1.0 - max(0, ny) * 0.25)
+            return clamp(-nx * 0.72 * edgeFactor, min: -0.95, max: 0.95)
+        } else {
+            return clamp(nx * 0.55, min: -0.75, max: 0.75)
+        }
+    }
+
     private var interactiveCurlGesture: some Gesture {
-        DragGesture(minimumDistance: 12, coordinateSpace: .local)
+        DragGesture(minimumDistance: 4, coordinateSpace: .local)
             .onChanged { value in
+                let dx = value.translation.width
                 let dy = value.translation.height
+                let distance = hypot(dx, dy)
+
                 if !isDragging {
-                    if dy < -8, currentIndex < months.count - 1 {
+                    // Decide whether user is peeling forward (next month) or pulling back (previous month)
+                    let wantsNext = (dy < -2) || (abs(dy) <= 10 && dx < -4 && value.startLocation.x > cardSize.width * 0.35)
+                    let wantsPrev = (dy > 4) || (abs(dy) <= 10 && dx > 4 && value.startLocation.x < cardSize.width * 0.65)
+
+                    if wantsNext, currentIndex < months.count - 1 {
                         isDragging = true
                         dragDirection = 1
+                        initialCornerAngle = cornerAngle(for: value.startLocation, direction: 1)
                         curlingTopIndex = currentIndex
                         revealedBottomIndex = currentIndex + 1
-                        curlProgress = 0
-                    } else if dy > 8, currentIndex > 0 {
+                        curlAngle = initialCornerAngle
+                        UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.6)
+                        // Immediately lift the touched corner so the page reacts under the finger
+                        withAnimation(.interactiveSpring(response: 0.20, dampingFraction: 0.85)) {
+                            curlProgress = 0.065
+                        }
+                    } else if wantsPrev, currentIndex > 0 {
                         isDragging = true
                         dragDirection = -1
+                        initialCornerAngle = cornerAngle(for: value.startLocation, direction: -1)
                         curlingTopIndex = currentIndex - 1
                         revealedBottomIndex = currentIndex
-                        curlProgress = 1
+                        curlAngle = initialCornerAngle
+                        UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.6)
+                        withAnimation(.interactiveSpring(response: 0.20, dampingFraction: 0.85)) {
+                            curlProgress = 0.935
+                        }
                     }
                 }
 
                 guard isDragging else { return }
-                let span: CGFloat = 280
+
+                let w = max(cardSize.width, 1)
+                let h = max(cardSize.height, 1)
+
                 if dragDirection == 1 {
-                    curlProgress = min(max(-dy / span, 0), 1)
+                    // Blend smoothly from the touch-point corner angle into the live drag vector direction
+                    let rawDragAngle = atan2(dx, max(-dy, 18))
+                    let blend = clamp((distance - 6) / 48.0, min: 0, max: 1)
+                    let targetAngle = clamp(
+                        initialCornerAngle * (1.0 - blend) + rawDragAngle * blend,
+                        min: -1.12,
+                        max: 1.12
+                    )
+                    curlAngle = targetAngle
+
+                    // Project drag vector onto the active curl direction (sin(a), -cos(a))
+                    let dirX = sin(targetAngle)
+                    let dirY = -cos(targetAngle)
+                    let projected = dx * dirX + dy * dirY
+                    let totalSpan = (w * abs(dirX) + h * abs(dirY)) * 0.78
+                    let touchLift: CGFloat = 0.055
+                    curlProgress = clamp(touchLift + projected / max(totalSpan, 140), min: 0.02, max: 1.0)
                 } else if dragDirection == -1 {
-                    curlProgress = min(max(1.0 - (dy / span), 0), 1)
+                    // Pulling previous month back down along the reverse drag vector
+                    let rawDragAngle = atan2(-dx, max(dy, 18))
+                    let blend = clamp((distance - 6) / 48.0, min: 0, max: 1)
+                    let targetAngle = clamp(
+                        initialCornerAngle * (1.0 - blend) + rawDragAngle * blend,
+                        min: -0.95,
+                        max: 0.95
+                    )
+                    curlAngle = targetAngle
+
+                    let dirX = -sin(targetAngle)
+                    let dirY = cos(targetAngle)
+                    let projected = dx * dirX + dy * dirY
+                    let totalSpan = (w * abs(dirX) + h * abs(dirY)) * 0.78
+                    curlProgress = clamp(0.945 - projected / max(totalSpan, 140), min: 0.0, max: 0.98)
                 }
             }
             .onEnded { value in
                 guard isDragging else { return }
-                let velocityY = value.predictedEndTranslation.height - value.translation.height
+                let vx = value.predictedEndTranslation.width - value.translation.width
+                let vy = value.predictedEndTranslation.height - value.translation.height
                 let direction = dragDirection
+                let activeAngle = curlAngle
                 isDragging = false
                 dragDirection = 0
 
                 if direction == 1 {
-                    let shouldComplete = curlProgress > 0.34 || velocityY < -140
+                    let projectedVel = vx * sin(activeAngle) + vy * (-cos(activeAngle))
+                    let shouldComplete = curlProgress > 0.30 || projectedVel > 130
                     if shouldComplete, let nextIdx = revealedBottomIndex {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         withAnimation(.timingCurve(0.22, 0.08, 0.18, 1.0, duration: 0.42)) {
                             curlProgress = 1.0
+                            // Gently relax extreme horizontal angles slightly as the sheet finishes peeling past the rings
+                            curlAngle = activeAngle * 0.85
                         }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
                             withAnimation(.snappy(duration: 0.45, extraBounce: 0.0)) {
                                 currentIndex = nextIdx
                             }
                         }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) {
                             withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
                                 curlingTopIndex = nil
                                 revealedBottomIndex = nil
                             }
                             curlProgress = 0
+                            curlAngle = 0
                         }
                     } else {
-                        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
                             curlProgress = 0.0
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
@@ -471,29 +616,33 @@ struct SpiralCalendarDeckView: View {
                                 curlingTopIndex = nil
                                 revealedBottomIndex = nil
                             }
+                            curlAngle = 0
                         }
                     }
                 } else if direction == -1 {
-                    let shouldComplete = curlProgress < 0.66 || velocityY > 140
+                    let projectedVel = vx * (-sin(activeAngle)) + vy * cos(activeAngle)
+                    let shouldComplete = curlProgress < 0.70 || projectedVel > 130
                     if shouldComplete, let prevIdx = curlingTopIndex {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         withAnimation(.timingCurve(0.22, 0.08, 0.18, 1.0, duration: 0.42)) {
                             curlProgress = 0.0
+                            curlAngle = activeAngle * 0.85
                         }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
                             withAnimation(.snappy(duration: 0.45, extraBounce: 0.0)) {
                                 currentIndex = prevIdx
                             }
                         }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) {
                             withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
                                 curlingTopIndex = nil
                                 revealedBottomIndex = nil
                             }
                             curlProgress = 0
+                            curlAngle = 0
                         }
                     } else {
-                        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
                             curlProgress = 1.0
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
@@ -502,9 +651,14 @@ struct SpiralCalendarDeckView: View {
                                 revealedBottomIndex = nil
                             }
                             curlProgress = 0
+                            curlAngle = 0
                         }
                     }
                 }
             }
+    }
+
+    private func clamp(_ value: CGFloat, min minVal: CGFloat, max maxVal: CGFloat) -> CGFloat {
+        Swift.min(Swift.max(value, minVal), maxVal)
     }
 }

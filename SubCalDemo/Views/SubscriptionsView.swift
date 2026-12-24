@@ -15,6 +15,7 @@ struct SubscriptionsView: View {
 
     @State private var currentIndex: Int = SubscriptionCalendarData.initialIndex
     @State private var curlProgress: CGFloat = 0
+    @State private var curlAngle: CGFloat = 0
     @State private var curlingTopIndex: Int? = nil
     @State private var revealedBottomIndex: Int? = nil
     @State private var isAnimatingTurn: Bool = false
@@ -48,6 +49,7 @@ struct SubscriptionsView: View {
                         months: months,
                         currentIndex: $currentIndex,
                         curlProgress: $curlProgress,
+                        curlAngle: $curlAngle,
                         curlingTopIndex: $curlingTopIndex,
                         revealedBottomIndex: $revealedBottomIndex,
                         onRequestStep: { delta in
@@ -172,13 +174,15 @@ struct SubscriptionsView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
 
         if delta > 0 {
-            // Forward turn: current sheet curls upward toward the spiral rings, revealing target underneath
+            // Forward turn: natural organic peel starting from bottom-right corner toward top-left
             curlingTopIndex = currentIndex
             revealedBottomIndex = targetIndex
             curlProgress = 0.0
+            curlAngle = -0.34
 
             withAnimation(.timingCurve(0.28, 0.06, 0.18, 1.0, duration: 0.72)) {
                 curlProgress = 1.0
+                curlAngle = -0.14
             }
 
             // Trigger odometer total & subtitle roll just as the page settles past the rings
@@ -194,16 +198,19 @@ struct SubscriptionsView: View {
                     revealedBottomIndex = nil
                 }
                 curlProgress = 0.0
+                curlAngle = 0.0
                 isAnimatingTurn = false
             }
         } else {
-            // Backward turn: target sheet unfurls downward from the spiral rings over the current sheet
+            // Backward turn: sheet unfurls diagonally down from top-left toward bottom-right
             curlingTopIndex = targetIndex
             revealedBottomIndex = currentIndex
             curlProgress = 1.0
+            curlAngle = 0.28
 
             withAnimation(.timingCurve(0.24, 0.08, 0.22, 1.0, duration: 0.68)) {
                 curlProgress = 0.0
+                curlAngle = 0.12
             }
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.48) {
@@ -218,6 +225,7 @@ struct SubscriptionsView: View {
                     revealedBottomIndex = nil
                 }
                 curlProgress = 0.0
+                curlAngle = 0.0
                 isAnimatingTurn = false
             }
         }
@@ -275,7 +283,7 @@ private struct DemoInfoSheetView: View {
             List {
                 Section("Interaction Guide") {
                     Label("Tap < or > on the calendar to flip months", systemImage: "hand.tap")
-                    Label("Drag upward or downward on the card for live 3D paper curl", systemImage: "hand.draw")
+                    Label("Drag from any corner or edge to lift and peel along your finger", systemImage: "hand.draw")
                     Label("Tap the top-left < chevron anytime to replay the reference demo", systemImage: "play.circle")
                 }
 
